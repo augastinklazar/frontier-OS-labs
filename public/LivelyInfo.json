@@ -1,0 +1,14 @@
+{
+  "AppVersion": "1.0.0",
+  "Title": "FrontierOS Living Wallpaper",
+  "Thumbnail": "lively_t.jpg",
+  "Preview": "lively_p.gif",
+  "Desc": "Hardware-optimized Red Dead Redemption 2 inspired atmospheric 2.5D WebGL frontier wallpaper with dynamic time-of-day shaders, layered parallax ridges, flickering campfire embers, and reactive Lively system, audio, and media hooks.",
+  "Author": "FrontierOS Studio",
+  "License": "MIT",
+  "Contact": "https://github.com/augastinklazar/frontier-os",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "--lively",
+  "IsAbsolutePath": false
+}

@@ -1,0 +1,6 @@
+{
+  "name": "FrontierOS Living Wallpaper",
+  "description": "A hardware-optimized real-time WebGL desktop wallpaper inspired by Red Dead Redemption 2 for Lively Wallpaper, featuring dynamic time-of-day shaders, painterly 2.5D parallax silhouettes, campfire embers, and full Lively API integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,42 @@
+{
+  "fpsCap": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Frame Rate Cap",
+    "items": [
+      "60 FPS (Smooth)",
+      "30 FPS (Battery Saver)"
+    ]
+  },
+  "filmGrain": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Subtle 2.5% Film Grain & Vignette"
+  },
+  "timeOverrideEnabled": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Override Local Clock Time-of-Day"
+  },
+  "timeOverrideHour": {
+    "type": "slider",
+    "min": 0,
+    "max": 24,
+    "step": 0.25,
+    "value": 18.5,
+    "text": "Custom Hour (00:00 - 24:00)"
+  },
+  "campfireEcoMode": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Campfire Eco Mode (Intel Iris Xe Low-VRAM)"
+  },
+  "parallaxStrength": {
+    "type": "slider",
+    "min": 0,
+    "max": 100,
+    "step": 5,
+    "value": 65,
+    "text": "Cursor Parallax Intensity (%)"
+  }
+}
