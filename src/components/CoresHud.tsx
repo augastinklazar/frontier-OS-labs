@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShellTelemetry } from '../bridge/shellBridge';
 import { computeCoreReadings, getHonorTitle } from '../utils/frontierState';
 import { WoodcutIcon } from './WoodcutIcons';
@@ -6,6 +6,8 @@ import { WoodcutIcon } from './WoodcutIcons';
 interface CoresHudProps {
   telemetry: ShellTelemetry;
   honor: number;
+  visible: boolean;
+  pinned?: boolean;
   onOpenTelemetry: () => void;
 }
 
@@ -94,29 +96,46 @@ function CircularCore({
  * - Compact Burnished Brass Honor Bar micro-track underneath.
  * - Hover / focus reveals a sleek dark-ink readout tooltip.
  */
-export function CoresHud({ telemetry, honor, onOpenTelemetry }: CoresHudProps) {
+export function CoresHud({
+  telemetry,
+  honor,
+  visible,
+  pinned = false,
+  onOpenTelemetry,
+}: CoresHudProps) {
   const [hovered, setHovered] = useState(false);
   const cores = computeCoreReadings(telemetry);
   const clampedHonor = Math.max(0, Math.min(100, honor));
 
+  useEffect(() => {
+    if (!visible) {
+      setHovered(false);
+    }
+  }, [visible]);
+
+  const showTooltip = visible && hovered;
+
   return (
     <div
-      data-interactive-region="cores-hud"
+      data-interactive-region={visible ? 'cores-hud' : undefined}
       data-testid="cores-hud"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      className="fixed bottom-5 left-5 z-20 pointer-events-auto"
+      data-visible={visible ? 'true' : 'false'}
+      data-pinned={pinned ? 'true' : 'false'}
+      aria-hidden={!visible}
+      className={`fixed bottom-5 left-5 z-20 pointer-events-none transition-[opacity,transform,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        visible
+          ? 'opacity-100 translate-y-0 visible'
+          : 'opacity-0 translate-y-2 invisible select-none'
+      }`}
     >
-      {/* Sleek Dark-Ink Hover Readout Tooltip */}
+      {/* Sleek Dark-Ink Hover Readout Tooltip (purely visual, never blocks background clicks) */}
       <div
         role="tooltip"
-        aria-hidden={!hovered}
+        aria-hidden={!showTooltip}
         data-testid="cores-tooltip"
-        data-visible={hovered ? 'true' : 'false'}
-        className={`mb-2.5 w-60 p-3 bg-[#11100E]/95 border border-[#C89F5D]/50 rounded-[2px] shadow-[0_14px_32px_rgba(0,0,0,0.85)] text-[#E6D9BE] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          hovered
-            ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 translate-y-2 pointer-events-none'
+        data-visible={showTooltip ? 'true' : 'false'}
+        className={`mb-2.5 w-60 p-3 bg-[#11100E]/95 border border-[#C89F5D]/50 rounded-[2px] shadow-[0_14px_32px_rgba(0,0,0,0.85)] text-[#E6D9BE] pointer-events-none transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          showTooltip ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
         }`}
       >
         <div className="flex items-center justify-between border-b border-[#C89F5D]/25 pb-1.5">
@@ -155,11 +174,17 @@ export function CoresHud({ telemetry, honor, onOpenTelemetry }: CoresHudProps) {
       {/* Clickable 3-Core Cluster + Compact Honor Bar */}
       <button
         type="button"
+        tabIndex={visible ? 0 : -1}
+        disabled={!visible}
         onClick={onOpenTelemetry}
-        onFocus={() => setHovered(true)}
+        onMouseEnter={() => visible && setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => visible && setHovered(true)}
         onBlur={() => setHovered(false)}
         aria-label={`System Cores: Battery ${cores.heartPercent}%, CPU Headroom ${cores.boltPercent}%, RAM Headroom ${cores.eyePercent}%, Honor ${clampedHonor}. Click to open Telemetry Ledger.`}
-        className="group flex flex-col items-start gap-2.5 p-2 rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C89F5D] cursor-pointer"
+        className={`group flex flex-col items-start gap-2.5 p-2 rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C89F5D] ${
+          visible ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
+        }`}
       >
         <div className="flex items-center gap-2.5">
           <CircularCore

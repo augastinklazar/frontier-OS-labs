@@ -15,6 +15,8 @@ import {
   computeInkSparkline,
   formatTimerMMSS,
   getHonorTitle,
+  isCampHomeScreenActive,
+  isCursorInCoresCorner,
 } from './frontierState';
 import { MockShellBridge } from '../bridge/shellBridge';
 
@@ -118,4 +120,48 @@ test('MockShellBridge executes actions, toggles low battery, and records interac
 
   unsub();
   bridge.dispose();
+});
+
+test('isCursorInCoresCorner reveals only in lower-left corner and applies keep-open hysteresis', () => {
+  // Center or other corners do not trigger reveal
+  assert.equal(isCursorInCoresCorner(720, 450, 1440, 900, false), false);
+  assert.equal(isCursorInCoresCorner(1400, 880, 1440, 900, false), false);
+  assert.equal(isCursorInCoresCorner(20, 20, 1440, 900, false), false);
+
+  // Mid-left above trigger height does not trigger initial reveal
+  assert.equal(isCursorInCoresCorner(180, 720, 1440, 900, false), false);
+
+  // Inside lower-left trigger corner reveals HUD
+  assert.equal(isCursorInCoresCorner(32, 868, 1440, 900, false), true);
+  assert.equal(isCursorInCoresCorner(120, 800, 1440, 900, false), true);
+
+  // Once open, moving onto the HUD/tooltip footprint keeps it open (hysteresis)
+  assert.equal(isCursorInCoresCorner(180, 720, 1440, 900, true), true);
+
+  // Moving past the keep-open zone closes it
+  assert.equal(isCursorInCoresCorner(320, 720, 1440, 900, true), false);
+  assert.equal(isCursorInCoresCorner(100, 500, 1440, 900, true), false);
+
+  // Out-of-bounds or invalid viewport never triggers
+  assert.equal(isCursorInCoresCorner(-5, 890, 1440, 900, false), false);
+  assert.equal(isCursorInCoresCorner(10, 10, 0, 0, false), false);
+});
+
+test('isCampHomeScreenActive is true only on focused unobstructed home screen', () => {
+  const base = {
+    activeStation: null,
+    ledgerOpen: false,
+    wheelOpen: false,
+    deadEyeActive: false,
+    windowFocused: true,
+    documentVisible: true,
+  };
+
+  assert.equal(isCampHomeScreenActive(base), true);
+  assert.equal(isCampHomeScreenActive({ ...base, activeStation: 'tent' }), false);
+  assert.equal(isCampHomeScreenActive({ ...base, ledgerOpen: true }), false);
+  assert.equal(isCampHomeScreenActive({ ...base, wheelOpen: true }), false);
+  assert.equal(isCampHomeScreenActive({ ...base, deadEyeActive: true }), false);
+  assert.equal(isCampHomeScreenActive({ ...base, windowFocused: false }), false);
+  assert.equal(isCampHomeScreenActive({ ...base, documentVisible: false }), false);
 });

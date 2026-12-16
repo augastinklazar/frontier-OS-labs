@@ -37,6 +37,8 @@ import {
   advanceHonor,
   BountyItem,
   INITIAL_BOUNTIES,
+  isCampHomeScreenActive,
+  isCursorInCoresCorner,
 } from './utils/frontierState';
 import { WHEEL_RINGS, WheelSlotItem } from './utils/wheelMath';
 
@@ -116,6 +118,27 @@ export default function App() {
   const [wheelOpen, setWheelOpen] = useState(false);
   const [wheelRingIndex, setWheelRingIndex] = useState(0);
   const [wheelActiveSlot, setWheelActiveSlot] = useState<number | null>(null);
+  const [coresPinned, setCoresPinned] = useState(false);
+  const [coresCornerHover, setCoresCornerHover] = useState(false);
+  const [windowFocused, setWindowFocused] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.hasFocus() : true,
+  );
+  const [documentVisible, setDocumentVisible] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.visibilityState === 'visible' : true,
+  );
+  const coresCornerHoverRef = useRef(false);
+  coresCornerHoverRef.current = coresCornerHover;
+
+  const isHomeScreen = isCampHomeScreenActive({
+    activeStation,
+    ledgerOpen,
+    wheelOpen,
+    deadEyeActive,
+    windowFocused,
+    documentVisible,
+  });
+  const isHomeScreenRef = useRef(isHomeScreen);
+  isHomeScreenRef.current = isHomeScreen;
 
   // CampBridge Data State
   const [telemetry, setTelemetry] = useState<CampTelemetry>(DEFAULT_TELEMETRY);
@@ -422,7 +445,72 @@ export default function App() {
     [pushToast],
   );
 
-  // Global keyboard shortcuts (Tab hold Wheel, D Dead Eye, J Ledger, 1-6 Stations, Esc Close)
+  // Clear corner-hover immediately whenever leaving the focused home screen
+  useEffect(() => {
+    if (!isHomeScreen && coresCornerHoverRef.current) {
+      coresCornerHoverRef.current = false;
+      setCoresCornerHover(false);
+    }
+  }, [isHomeScreen]);
+
+  // Passive lower-left corner proximity listener — strictly active ONLY on the focused Camp Home Screen
+  useEffect(() => {
+    const clearCornerHover = () => {
+      if (coresCornerHoverRef.current) {
+        coresCornerHoverRef.current = false;
+        setCoresCornerHover(false);
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (
+        !isHomeScreenRef.current ||
+        !document.hasFocus() ||
+        document.visibilityState !== 'visible'
+      ) {
+        clearCornerHover();
+        return;
+      }
+
+      const next = isCursorInCoresCorner(
+        e.clientX,
+        e.clientY,
+        window.innerWidth,
+        window.innerHeight,
+        coresCornerHoverRef.current,
+      );
+      if (next !== coresCornerHoverRef.current) {
+        coresCornerHoverRef.current = next;
+        setCoresCornerHover(next);
+      }
+    };
+
+    const onFocus = () => setWindowFocused(true);
+    const onBlur = () => {
+      setWindowFocused(false);
+      clearCornerHover();
+    };
+    const onVisibilityChange = () => {
+      const visible = document.visibilityState === 'visible';
+      setDocumentVisible(visible);
+      if (!visible) clearCornerHover();
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.documentElement.addEventListener('mouseleave', clearCornerHover);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      document.documentElement.removeEventListener('mouseleave', clearCornerHover);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  // Global keyboard shortcuts (Ctrl+S Cores HUD, Tab hold Wheel, D Dead Eye, J Ledger, 1-6 Stations, Esc Close)
   const wheelStateRef = useRef({ wheelOpen, wheelRingIndex, wheelActiveSlot });
   wheelStateRef.current = { wheelOpen, wheelRingIndex, wheelActiveSlot };
 
@@ -434,6 +522,20 @@ export default function App() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setCoresPinned((prev) => {
+          const next = !prev;
+          if (!next) {
+            coresCornerHoverRef.current = false;
+            setCoresCornerHover(false);
+          }
+          foleySynth.play('wheelTick');
+          return next;
+        });
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (wheelStateRef.current.wheelOpen) {
           setWheelOpen(false);
@@ -449,6 +551,10 @@ export default function App() {
         }
         if (deadEyeActive) {
           handleToggleDeadEye(false);
+          return;
+        }
+        if (coresPinned) {
+          setCoresPinned(false);
         }
         return;
       }
@@ -514,6 +620,7 @@ export default function App() {
     };
   }, [
     activeStation,
+    coresPinned,
     deadEyeActive,
     handleCloseStation,
     handleExecuteWheelSlot,
@@ -523,11 +630,14 @@ export default function App() {
     ledgerOpen,
   ]);
 
+  const coresVisible = (coresPinned && !wheelOpen && !ledgerOpen) || (coresCornerHover && isHomeScreen);
+
   return (
     <main
       className="relative w-screen h-screen overflow-hidden bg-[#11100E] text-[#E6D9BE]"
       data-testid="living-camp-dashboard"
       data-phase={atmosphere.phase}
+      data-home-screen={isHomeScreen ? 'true' : 'false'}
       data-desktop-mode={desktopMode ? 'true' : 'false'}
     >
       {/* 1. Full-Bleed Painterly 2.5D Camp Vista with Custom GLSL 5-Phase Atmosphere, God-Rays, Lanterns & Embers */}
@@ -553,7 +663,7 @@ export default function App() {
             <span className="font-mono text-[#E6D9BE] tabular-nums">{formatClock24(atmosphere.hours)}</span>
           </p>
           <p className="mt-0.5 font-mono text-[10px] text-[#C4B79E]/80">
-            Click Camp Landmarks · Tab Wheel · D Dead Eye · J Ledger
+            Click Camp Landmarks · Tab Wheel · D Dead Eye · J Ledger · Ctrl+S Cores
           </p>
         </div>
       </div>
@@ -609,11 +719,18 @@ export default function App() {
         onSessionComplete={handleDeadEyeSessionComplete}
       />
 
-      {/* 6. Persistent Bottom-Left Diegetic RDR2 Cores HUD & Honor Bar */}
+      {/* 6. On-Demand Bottom-Left RDR2 Cores HUD & Honor Bar (Ctrl+S or lower-left corner hover; non-blocking when hidden) */}
       <CoresHud
         telemetry={telemetry}
         honor={honor}
-        onOpenTelemetry={() => handleToggleLedger(true, 'telemetry')}
+        visible={coresVisible}
+        pinned={coresPinned}
+        onOpenTelemetry={() => {
+          setCoresPinned(false);
+          coresCornerHoverRef.current = false;
+          setCoresCornerHover(false);
+          handleToggleLedger(true, 'telemetry');
+        }}
       />
 
       {/* 7. Weapon Wheel (Hold Tab or trigger from Debug Pill) */}

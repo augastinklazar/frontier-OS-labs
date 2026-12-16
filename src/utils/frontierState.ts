@@ -89,6 +89,77 @@ export function formatTimerMMSS(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+export interface CoresCornerZoneConfig {
+  triggerWidth?: number;
+  triggerHeight?: number;
+  keepOpenWidth?: number;
+  keepOpenHeight?: number;
+}
+
+/**
+ * Determines whether a viewport pointer coordinate (x, y) should reveal or keep
+ * open the bottom-left Cores & Honor HUD without a blocking DOM hit-area.
+ * Uses hysteresis so entering requires moving into the lower-left corner while
+ * moving onto the revealed HUD keeps it visible until the pointer leaves.
+ */
+export function isCursorInCoresCorner(
+  x: number,
+  y: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  currentlyOpen: boolean,
+  config: CoresCornerZoneConfig = {},
+): boolean {
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(viewportWidth) ||
+    !Number.isFinite(viewportHeight) ||
+    viewportWidth <= 0 ||
+    viewportHeight <= 0
+  ) {
+    return false;
+  }
+  if (x < 0 || y < 0 || x > viewportWidth || y > viewportHeight) {
+    return false;
+  }
+
+  const triggerW = Math.min(config.triggerWidth ?? 130, viewportWidth * 0.35);
+  const triggerH = Math.min(config.triggerHeight ?? 110, viewportHeight * 0.3);
+  const keepW = Math.min(config.keepOpenWidth ?? 275, viewportWidth * 0.65);
+  const keepH = Math.min(config.keepOpenHeight ?? 300, viewportHeight * 0.65);
+
+  const zoneW = currentlyOpen ? keepW : triggerW;
+  const zoneH = currentlyOpen ? keepH : triggerH;
+
+  return x <= zoneW && y >= viewportHeight - zoneH;
+}
+
+export interface HomeScreenContext {
+  activeStation: string | null;
+  ledgerOpen: boolean;
+  wheelOpen: boolean;
+  deadEyeActive: boolean;
+  windowFocused: boolean;
+  documentVisible: boolean;
+}
+
+/**
+ * Returns true only when the user is on the unobstructed Camp Home Screen
+ * inside the active, focused window so the corner cursor trigger never fires
+ * over open drawers, journals, overlays, or other desktop windows.
+ */
+export function isCampHomeScreenActive(ctx: HomeScreenContext): boolean {
+  return (
+    ctx.windowFocused &&
+    ctx.documentVisible &&
+    ctx.activeStation === null &&
+    !ctx.ledgerOpen &&
+    !ctx.wheelOpen &&
+    !ctx.deadEyeActive
+  );
+}
+
 export interface InkSparklineResult {
   strokePath: string;
   areaPath: string;

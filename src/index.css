@@ -230,6 +230,23 @@ input[type="range"].frontier-slider::-webkit-slider-thumb {
   animation: drawerParchmentEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Subtle organic lantern/sun-glint breathing for clickable camp blooms */
+@keyframes campBloomBreathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+.camp-bloom-breathe {
+  animation: campBloomBreathe 4.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .frontier-film-grain,
   .core-critical-pulse,
@@ -238,7 +255,8 @@ input[type="range"].frontier-slider::-webkit-slider-thumb {
   .ink-strikethrough-line,
   .ink-stamp-ring,
   .wax-seal-stamp,
-  .drawer-parchment-enter {
+  .drawer-parchment-enter,
+  .camp-bloom-breathe {
     animation: none !important;
   }
   * {

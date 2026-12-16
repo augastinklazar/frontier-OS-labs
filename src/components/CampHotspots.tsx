@@ -47,7 +47,7 @@ export function CampHotspots({
       aria-label="Interactive Camp Stations"
       data-testid="camp-hotspots"
     >
-      {CAMP_STATIONS.map((station) => {
+      {CAMP_STATIONS.map((station, index) => {
         const { xPct, yPct } = projectImageToViewportPercent(
           station.imgX,
           station.imgY,
@@ -72,8 +72,8 @@ export function CampHotspots({
               left: `${xPct}%`,
               top: `${yPct}%`,
             }}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 transition-opacity duration-250 ${
-              dimmed ? 'opacity-25 pointer-events-none' : 'opacity-100 pointer-events-auto'
+            className={`absolute -translate-x-1/2 -translate-y-1/2 transition-opacity duration-300 ${
+              dimmed ? 'opacity-20 pointer-events-none' : 'opacity-100 pointer-events-auto'
             }`}
           >
             <button
@@ -96,22 +96,47 @@ export function CampHotspots({
                 if (hoveredStation === station.id) onHoverStation(null);
               }}
               onClick={() => onOpenStation(station.id)}
-              className="group relative flex items-center justify-center w-12 h-12 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C89F5D] cursor-pointer"
+              className="group relative flex items-center justify-center w-16 h-16 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C89F5D]/80 cursor-pointer"
             >
-              {/* Diegetic Burnished Brass Camp Medallion Reticle (static & crisp, no neon pulse) */}
+              {/* Subtle Multi-Layer RDR2 Parchment / Burnished Brass / Sepia Blurry Bloom */}
               <span
                 aria-hidden="true"
-                className={`relative flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_18px_rgba(0,0,0,0.75)] ${
-                  isHovered || isActive
-                    ? 'scale-115 bg-[#11100E]/95 border-[#E6D9BE] text-[#E6D9BE] shadow-[0_0_24px_rgba(200,159,93,0.55)]'
-                    : 'scale-100 bg-[#11100E]/78 border-[#C89F5D]/85 text-[#C89F5D]'
+                data-testid={`camp-bloom-${station.id}`}
+                style={{ animationDelay: `${index * 0.72}s` }}
+                className={`relative flex items-center justify-center w-14 h-14 pointer-events-none transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isHovered || isActive ? 'scale-125' : 'scale-100 camp-bloom-breathe'
                 }`}
               >
-                {/* Inner brass hairline compass ring */}
-                <span className="absolute inset-[3px] rounded-full border border-[#C89F5D]/35" />
-                <span className="font-heading text-[11px] font-bold leading-none">
-                  {station.shortcut}
-                </span>
+                {/* Wide soft sepia-amber atmospheric halation */}
+                <span
+                  className={`absolute inset-0 rounded-full blur-[10px] transition-opacity duration-300 ${
+                    isHovered || isActive ? 'opacity-100' : 'opacity-80'
+                  }`}
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(230, 217, 190, 0.42) 0%, rgba(200, 159, 93, 0.34) 36%, rgba(168, 110, 50, 0.16) 64%, rgba(168, 110, 50, 0) 82%)',
+                  }}
+                />
+                {/* Soft mid burnished-brass bloom */}
+                <span
+                  className={`absolute w-8 h-8 rounded-full blur-[5px] transition-all duration-300 ${
+                    isHovered || isActive ? 'scale-115 opacity-100' : 'scale-100 opacity-85'
+                  }`}
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(246, 232, 200, 0.68) 0%, rgba(200, 159, 93, 0.44) 48%, rgba(168, 110, 50, 0) 82%)',
+                  }}
+                />
+                {/* Delicate sunlit-parchment focal glint (softly blurred, no hard edges) */}
+                <span
+                  className={`absolute w-3.5 h-3.5 rounded-full blur-[2px] transition-all duration-300 ${
+                    isHovered || isActive ? 'scale-125 opacity-95' : 'scale-100 opacity-75'
+                  }`}
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(255, 246, 224, 0.92) 0%, rgba(230, 217, 190, 0.55) 55%, rgba(200, 159, 93, 0) 100%)',
+                  }}
+                />
               </span>
 
               {/* RDR2-Style Ink & Burnished Brass Hover Prompt */}
