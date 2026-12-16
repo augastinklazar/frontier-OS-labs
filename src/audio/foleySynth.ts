@@ -5,7 +5,9 @@ export type FoleySoundName =
   | 'pageTurn'
   | 'deadEyeIn'
   | 'deadEyeOut'
-  | 'bountyComplete';
+  | 'bountyComplete'
+  | 'stationHover'
+  | 'waxSeal';
 
 /**
  * Procedural Web Audio Foley Engine for FrontierOS.
@@ -102,6 +104,12 @@ class FrontierFoleySynth {
         break;
       case 'bountyComplete':
         this.synthIronCampBell(ctx, now, p, vol);
+        break;
+      case 'stationHover':
+        this.synthStationHover(ctx, now, p, vol);
+        break;
+      case 'waxSeal':
+        this.synthWaxSeal(ctx, now, p, vol);
         break;
     }
   }
@@ -320,6 +328,50 @@ class FrontierFoleySynth {
       osc.start(now);
       osc.stop(now + part.decay + 0.05);
     });
+  }
+
+  /** Crisp 50ms brass-and-wood hover cue for interactive camp stations */
+  private synthStationHover(ctx: AudioContext, now: number, p: number, vol: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1120 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(760 * p, now + 0.044);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(0.095 * vol, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0006, now + 0.048);
+
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  /** Heavy brass signet pressing into warm crimson wax on the Oak Tree Bounty Post */
+  private synthWaxSeal(ctx: AudioContext, now: number, p: number, vol: number): void {
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(155 * p, now);
+    thud.frequency.exponentialRampToValueAtTime(52 * p, now + 0.11);
+
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.32 * vol, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+    thud.connect(tg).connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.14);
+
+    // Warm brass ring chime
+    const ring = ctx.createOscillator();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(1320 * p, now + 0.02);
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.08 * vol, now + 0.02);
+    rg.gain.exponentialRampToValueAtTime(0.0006, now + 0.24);
+    ring.connect(rg).connect(ctx.destination);
+    ring.start(now + 0.02);
+    ring.stop(now + 0.25);
   }
 }
 

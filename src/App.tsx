@@ -1,17 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { campAmbience, CampAmbienceLevels } from './audio/campAmbience';
 import { foleySynth } from './audio/foleySynth';
 import {
-  InteractiveRect,
-  isOverlayMode,
-  MockShellBridge,
-  ShellTelemetry,
-} from './bridge/shellBridge';
+  CampBookmark,
+  CampGitRepo,
+  CampMediaTrack,
+  CampPowerAction,
+  CampRecentFile,
+  CampTelemetry,
+  CampVault,
+  isDesktopMode,
+  MockCampBridge,
+} from './bridge/campBridge';
 import { ArthursLedger, LedgerTab } from './components/ArthursLedger';
+import { CampDebugPill } from './components/CampDebugPill';
+import { CampHotspots } from './components/CampHotspots';
+import { CampSceneCanvas } from './components/CampSceneCanvas';
 import { CoresHud } from './components/CoresHud';
 import { DeadEyeOverlay } from './components/DeadEyeOverlay';
-import { LabControls } from './components/LabControls';
+import { CampTelegramItem, StationDrawer } from './components/StationDrawer';
 import { TelegramToastStack, ToastNotice } from './components/TelegramToast';
 import { WeaponWheel } from './components/WeaponWheel';
+import {
+  CampStationId,
+  CAMP_STATIONS,
+  evaluateCampAtmosphere,
+  formatClock24,
+  getLocalDecimalHours,
+} from './utils/campClock';
 import {
   advanceHonor,
   BountyItem,
@@ -19,122 +40,159 @@ import {
 } from './utils/frontierState';
 import { WHEEL_RINGS, WheelSlotItem } from './utils/wheelMath';
 
-const STORAGE_BOUNTIES_KEY = 'frontiershell.bounties.v1';
-const STORAGE_HONOR_KEY = 'frontiershell.honor.v1';
+const INITIAL_TELEGRAMS: CampTelegramItem[] = [
+  {
+    id: 'tg-1',
+    sender: 'Tauri v2 Host Bridge',
+    subject: 'WebView2 transparent camp canvas verified under 60MB VRAM',
+    time: '07:12',
+    acknowledged: false,
+  },
+  {
+    id: 'tg-2',
+    sender: 'Valentine Post · Git Remote',
+    subject: 'origin/main pushed 3 commits to frontier-os monorepo',
+    time: '06:48',
+    acknowledged: false,
+  },
+  {
+    id: 'tg-3',
+    sender: 'Camp Quartermaster',
+    subject: 'Kerosene lantern sequence armed for 16:40 dusk transition',
+    time: '05:55',
+    acknowledged: true,
+  },
+];
 
-function loadSavedBounties(): BountyItem[] {
-  if (typeof window === 'undefined') return INITIAL_BOUNTIES;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_BOUNTIES_KEY);
-    if (!raw) return INITIAL_BOUNTIES;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_BOUNTIES;
-  } catch {
-    return INITIAL_BOUNTIES;
-  }
-}
+const DEFAULT_MEDIA: CampMediaTrack = {
+  id: 'trk-1',
+  title: 'See The Fire In Your Eyes',
+  artist: 'Mountain Hymn Ensemble',
+  album: 'Clemens Point Sessions',
+  durationSec: 214,
+  elapsedSec: 64,
+  playing: true,
+};
 
-function loadSavedHonor(): number {
-  if (typeof window === 'undefined') return 68;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_HONOR_KEY);
-    if (!raw) return 68;
-    const num = Number(raw);
-    return Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : 68;
-  } catch {
-    return 68;
-  }
-}
+const DEFAULT_TELEMETRY: CampTelemetry = {
+  cpuUsage: 24,
+  ramUsage: 54,
+  ramUsedGb: 4.3,
+  ramTotalGb: 8.0,
+  batteryPercent: 84,
+  batteryCharging: false,
+  networkMbps: 32,
+  pingMs: 18,
+  gpuFrameMs: 8.2,
+  vramMb: 44,
+  ecoFpsCap: 60,
+  history: {
+    cpu: [21, 26, 23, 29, 25, 22, 27, 24, 21, 25, 24, 23],
+    ram: [52, 53, 53, 54, 55, 54, 53, 54, 55, 54, 54, 54],
+    battery: [86, 86, 85, 85, 85, 85, 84, 84, 84, 84, 84, 84],
+    network: [18, 29, 24, 41, 36, 22, 31, 38, 27, 34, 30, 32],
+  },
+};
 
 export default function App() {
-  const overlayMode = isOverlayMode();
-  const bridgeRef = useRef<MockShellBridge | null>(null);
+  const desktopMode = useMemo(() => isDesktopMode(), []);
+  const bridgeRef = useRef<MockCampBridge | null>(null);
   if (!bridgeRef.current) {
-    bridgeRef.current = new MockShellBridge(true);
+    bridgeRef.current = new MockCampBridge(true);
   }
 
-  const [telemetry, setTelemetry] = useState<ShellTelemetry>({
-    cpuUsage: 24,
-    ramUsage: 54,
-    ramUsedGb: 4.3,
-    ramTotalGb: 8.0,
-    batteryPercent: 82,
-    batteryCharging: false,
-    networkMbps: 34,
-    gpuFrameMs: 8.4,
-    history: {
-      cpu: [18, 22, 26, 21, 29, 24, 20, 25, 31, 27, 23, 24, 28, 25, 22, 26, 24, 21, 23, 24],
-      ram: [52, 53, 53, 54, 55, 54, 54, 55, 56, 55, 54, 54, 53, 54, 55, 54, 54, 54, 54, 54],
-      battery: [86, 86, 85, 85, 85, 84, 84, 84, 84, 83, 83, 83, 83, 83, 82, 82, 82, 82, 82, 82],
-      network: [14, 22, 18, 41, 36, 29, 24, 48, 52, 33, 27, 21, 35, 39, 28, 24, 31, 37, 30, 34],
-    },
-  });
+  // Real-Time 5-Phase Local Clock (with optional Debug Pill override)
+  const [liveHours, setLiveHours] = useState<number>(() => getLocalDecimalHours());
+  const [overrideHours, setOverrideHours] = useState<number | null>(null);
+  const effectiveHours = overrideHours ?? liveHours;
+  const atmosphere = useMemo(() => evaluateCampAtmosphere(effectiveHours), [effectiveHours]);
 
-  const [wheelOpen, setWheelOpen] = useState(false);
-  const [wheelRingIdx, setWheelRingIdx] = useState(0);
-  const [activeSlotIdx, setActiveSlotIdx] = useState<number | null>(null);
-
+  // Spatial Station & Overlay State
+  const [hoveredStation, setHoveredStation] = useState<CampStationId | null>(null);
+  const [activeStation, setActiveStation] = useState<CampStationId | null>(null);
   const [deadEyeActive, setDeadEyeActive] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [ledgerTab, setLedgerTab] = useState<LedgerTab>('bounties');
+  const [wheelOpen, setWheelOpen] = useState(false);
+  const [wheelRingIndex, setWheelRingIndex] = useState(0);
+  const [wheelActiveSlot, setWheelActiveSlot] = useState<number | null>(null);
 
-  const [bounties, setBounties] = useState<BountyItem[]>(loadSavedBounties);
-  const [honor, setHonor] = useState<number>(loadSavedHonor);
+  // CampBridge Data State
+  const [telemetry, setTelemetry] = useState<CampTelemetry>(DEFAULT_TELEMETRY);
+  const [media, setMedia] = useState<CampMediaTrack>(DEFAULT_MEDIA);
+  const [gitRepos, setGitRepos] = useState<CampGitRepo[]>([]);
+  const [vaults, setVaults] = useState<CampVault[]>([]);
+  const [recentFiles, setRecentFiles] = useState<CampRecentFile[]>([]);
+  const [bookmarks, setBookmarks] = useState<CampBookmark[]>([]);
+
+  // Bounties, Telegrams, Honor & Toasts
+  const [bounties, setBounties] = useState<BountyItem[]>(INITIAL_BOUNTIES);
+  const [honor, setHonor] = useState<number>(68);
+  const [telegrams, setTelegrams] = useState<CampTelegramItem[]>(INITIAL_TELEGRAMS);
+  const [recentlySealedId, setRecentlySealedId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
-  const [lowBatterySim, setLowBatterySim] = useState(false);
+  // Audio & Simulation Controls
   const [muted, setMuted] = useState(false);
-  const [volume, setVolume] = useState(0.65);
+  const [ambienceLevels, setAmbienceLevels] = useState<CampAmbienceLevels>(() => campAmbience.getLevels());
+  const [ambiencePlaying, setAmbiencePlaying] = useState(false);
+  const [simulatedCpu, setSimulatedCpu] = useState<number | null>(null);
+  const [simulatedAudio, setSimulatedAudio] = useState<number>(0);
+  const [liveAudioEnergy, setLiveAudioEnergy] = useState<number>(0);
+  const [lowBattery, setLowBattery] = useState(false);
 
-  // Refs for Tab hold-to-open & release-to-execute without stale closures
-  const wheelHeldRef = useRef(false);
-  const activeSlotRef = useRef<number | null>(null);
-  const wheelRingRef = useRef<number>(0);
+  const pushToast = useCallback(
+    (notice: Omit<ToastNotice, 'id'>) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [{ ...notice, id }, ...prev].slice(0, 3));
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4200);
+    },
+    [],
+  );
 
+  // Tick local clock every 15 seconds when in Live Clock mode
   useEffect(() => {
-    activeSlotRef.current = activeSlotIdx;
-  }, [activeSlotIdx]);
-
-  useEffect(() => {
-    wheelRingRef.current = wheelRingIdx;
-  }, [wheelRingIdx]);
-
-  // Persist bounties & honor locally
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_BOUNTIES_KEY, JSON.stringify(bounties));
-      window.localStorage.setItem(STORAGE_HONOR_KEY, String(honor));
-    } catch {
-      // Ignore storage quota issues in restricted webviews
-    }
-  }, [bounties, honor]);
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    const id = window.setInterval(() => {
+      setLiveHours(getLocalDecimalHours());
+    }, 15000);
+    return () => window.clearInterval(id);
   }, []);
 
-  const pushToast = useCallback((notice: ToastNotice) => {
-    setToasts((prev) => [notice, ...prev].slice(0, 3));
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== notice.id));
-    }, 4800);
-  }, []);
-
-  // Subscribe to MockShellBridge host events
+  // Poll procedural ambience energy gently (10Hz) for kerosene lantern flicker
   useEffect(() => {
-    const bridge = bridgeRef.current!;
-    bridge.getTelemetry().then((initial) => setTelemetry(initial));
+    const id = window.setInterval(() => {
+      const sampled = campAmbience.sampleEnergy();
+      setLiveAudioEnergy(Math.min(1, sampled + simulatedAudio));
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [simulatedAudio]);
+
+  // Hydrate CampBridge data & host event subscription
+  useEffect(() => {
+    const bridge = bridgeRef.current;
+    if (!bridge) return;
+
+    bridge.getSystemTelemetry().then(setTelemetry);
+    bridge.getMediaState().then(setMedia);
+    bridge.getGitRepos().then(setGitRepos);
+    bridge.getPinnedVaults().then(setVaults);
+    bridge.getRecentFiles().then(setRecentFiles);
+    bridge.getBookmarks().then(setBookmarks);
 
     const unsub = bridge.onHostEvent((event) => {
       if (event.type === 'telemetry') {
-        setTelemetry(event.telemetry);
+        setTelemetry(event.payload as unknown as CampTelemetry);
+      } else if (event.type === 'media') {
+        setMedia(event.payload as unknown as CampMediaTrack);
       } else if (event.type === 'toast') {
+        const p = event.payload;
         pushToast({
-          id: event.id,
-          kicker: event.kicker,
-          title: event.title,
-          detail: event.detail,
-          tone: event.tone ?? 'brass',
+          kicker: typeof p.kicker === 'string' ? p.kicker : 'Camp Dispatch',
+          title: typeof p.title === 'string' ? p.title : 'Action Dispatched',
+          detail: typeof p.subtitle === 'string' ? p.subtitle : '',
+          tone: p.tone === 'crimson' || p.tone === 'parchment' ? p.tone : 'brass',
         });
       }
     });
@@ -142,414 +200,487 @@ export default function App() {
     return () => {
       unsub();
       bridge.dispose();
+      campAmbience.stop();
     };
   }, [pushToast]);
 
-  const toggleDeadEye = useCallback(() => {
+  const handleOpenStation = useCallback((id: CampStationId) => {
+    setWheelOpen(false);
+    setLedgerOpen(false);
+    setHoveredStation(null);
+    setActiveStation(id);
+    foleySynth.play('pageTurn');
+  }, []);
+
+  const handleCloseStation = useCallback(() => {
+    setActiveStation(null);
+    foleySynth.play('deadEyeOut');
+  }, []);
+
+  const handleToggleDeadEye = useCallback((force?: boolean) => {
     setDeadEyeActive((prev) => {
+      const next = typeof force === 'boolean' ? force : !prev;
+      if (next !== prev) {
+        foleySynth.play(next ? 'deadEyeIn' : 'deadEyeOut');
+        if (next) {
+          setActiveStation(null);
+          setWheelOpen(false);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleLedger = useCallback((force?: boolean, tab?: LedgerTab) => {
+    if (tab) setLedgerTab(tab);
+    setLedgerOpen((prev) => {
+      const next = typeof force === 'boolean' ? force : !prev;
+      if (next !== prev) {
+        foleySynth.play('pageTurn');
+        if (next) {
+          setActiveStation(null);
+          setWheelOpen(false);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleBounty = useCallback(
+    (id: string) => {
+      setBounties((prev) =>
+        prev.map((b) => {
+          if (b.id !== id) return b;
+          const nextDone = !b.completed;
+          if (nextDone) {
+            setHonor((h) => advanceHonor(h, 8));
+            setRecentlySealedId(id);
+            foleySynth.play('waxSeal');
+            window.setTimeout(() => foleySynth.play('bountyComplete'), 90);
+            pushToast({
+              kicker: 'Bounty Wax-Sealed',
+              title: 'Bounty Claimed · +8 Honor',
+              detail: b.title,
+              tone: 'crimson',
+            });
+          } else {
+            setHonor((h) => advanceHonor(h, -4));
+            foleySynth.play('wheelTick');
+          }
+          return { ...b, completed: nextDone };
+        }),
+      );
+    },
+    [pushToast],
+  );
+
+  const handleAddBounty = useCallback(
+    (title: string) => {
+      const next: BountyItem = {
+        id: `bounty-${Date.now()}`,
+        title,
+        reward: '+10 Honor',
+        category: 'Camp',
+        completed: false,
+      };
+      setBounties((prev) => [next, ...prev]);
+      foleySynth.play('wheelSelect');
+      pushToast({
+        kicker: 'Oak Post Updated',
+        title: 'New Bounty Pinned',
+        detail: title,
+        tone: 'parchment',
+      });
+    },
+    [pushToast],
+  );
+
+  const handleAckTelegram = useCallback((id: string) => {
+    setTelegrams((prev) => prev.map((t) => (t.id === id ? { ...t, acknowledged: true } : t)));
+    foleySynth.play('wheelTick');
+  }, []);
+
+  const handleLaunchApp = useCallback(async (appId: string, label: string, detail?: string) => {
+    foleySynth.play('wheelSelect');
+    await bridgeRef.current?.launchApp(appId, { label, detail });
+  }, []);
+
+  const handleOpenPath = useCallback(async (path: string) => {
+    foleySynth.play('wheelSelect');
+    await bridgeRef.current?.openPath(path);
+  }, []);
+
+  const handleOpenUrl = useCallback(async (url: string) => {
+    foleySynth.play('wheelSelect');
+    await bridgeRef.current?.openUrl(url);
+  }, []);
+
+  const handleControlMedia = useCallback(async (cmd: 'toggle' | 'next' | 'prev') => {
+    foleySynth.play('wheelTick');
+    const updated = await bridgeRef.current?.controlMedia(cmd);
+    if (updated) setMedia(updated);
+  }, []);
+
+  const handlePowerAction = useCallback(
+    async (action: CampPowerAction) => {
+      foleySynth.play('wheelSelect');
+      if (action === 'mute') {
+        setMuted((m) => {
+          const next = !m;
+          foleySynth.setMuted(next);
+          campAmbience.setMuted(next);
+          return next;
+        });
+      }
+      await bridgeRef.current?.setPowerMode(action);
+    },
+    [],
+  );
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((m) => {
+      const next = !m;
+      foleySynth.setMuted(next);
+      campAmbience.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleAmbienceChange = useCallback((ch: keyof CampAmbienceLevels, val: number) => {
+    campAmbience.setChannel(ch, val);
+    setAmbienceLevels(campAmbience.getLevels());
+    setAmbiencePlaying(campAmbience.isRunning());
+  }, []);
+
+  const handleAmbienceToggle = useCallback(() => {
+    if (campAmbience.isRunning()) {
+      campAmbience.stop();
+      setAmbiencePlaying(false);
+    } else {
+      campAmbience.start();
+      setAmbiencePlaying(true);
+    }
+    foleySynth.play('wheelTick');
+  }, []);
+
+  const handleAmbiencePreset = useCallback((preset: CampAmbienceLevels) => {
+    campAmbience.applyPreset(preset);
+    setAmbienceLevels(campAmbience.getLevels());
+    setAmbiencePlaying(true);
+    foleySynth.play('wheelSelect');
+  }, []);
+
+  const handleToggleLowBattery = useCallback(() => {
+    setLowBattery((prev) => {
       const next = !prev;
-      foleySynth.play(next ? 'deadEyeIn' : 'deadEyeOut');
-      bridgeRef.current?.setFocusAssist(next);
+      bridgeRef.current?.setForceLowBattery(next);
+      foleySynth.play('wheelTick');
       if (next) {
-        bridgeRef.current?.triggerMockTelegram({
-          kicker: 'DEAD EYE ENGAGED',
-          title: 'Focus Assist Active',
-          detail: 'Notifications muted · Brass pocket watch armed.',
+        pushToast({
+          kicker: 'Heart Core Critical',
+          title: 'Battery Reserve at 12%',
+          detail: 'Connect camp charger or engage 30 FPS Eco Cap.',
           tone: 'crimson',
         });
       }
       return next;
     });
-  }, []);
-
-  const toggleMute = useCallback(() => {
-    setMuted((prev) => {
-      const next = !prev;
-      foleySynth.setMuted(next);
-      return next;
-    });
-  }, []);
-
-  const handleVolumeChange = useCallback((nextVol: number) => {
-    setVolume(nextVol);
-    if (nextVol <= 0.001) {
-      setMuted(true);
-      foleySynth.setMuted(true);
-    } else {
-      setMuted(false);
-      foleySynth.setMuted(false);
-      foleySynth.setVolume(nextVol);
-    }
-  }, []);
-
-  const executeShellAction = useCallback(
-    (actionId: string, payload?: Record<string, unknown>) => {
-      if (actionId === 'system:dead-eye') {
-        toggleDeadEye();
-        return;
-      }
-      if (actionId === 'system:mute') {
-        toggleMute();
-        bridgeRef.current?.triggerMockTelegram({
-          kicker: 'PROVISIONS',
-          title: muted ? 'Foley Audio Restored' : 'Master Audio Silenced',
-          detail: 'FrontierOS Web Audio bus updated.',
-          tone: 'brass',
-        });
-        return;
-      }
-      bridgeRef.current?.executeAction(actionId, payload);
-    },
-    [toggleDeadEye, toggleMute, muted],
-  );
+  }, [pushToast]);
 
   const handleExecuteWheelSlot = useCallback(
     (slot: WheelSlotItem) => {
       setWheelOpen(false);
-      setActiveSlotIdx(null);
-      wheelHeldRef.current = false;
-      executeShellAction(slot.actionId, { label: slot.label, subtitle: slot.subtitle });
+      setWheelActiveSlot(null);
+      if (slot.actionId === 'toggle:deadeye') {
+        handleToggleDeadEye();
+        return;
+      }
+      if (slot.actionId === 'toggle:eco') {
+        handlePowerAction(telemetry.ecoFpsCap === 60 ? 'eco-30' : 'eco-60');
+        return;
+      }
+      if (slot.actionId === 'toggle:mute') {
+        handleToggleMute();
+        return;
+      }
+      handleLaunchApp(slot.actionId, slot.label, slot.subtitle);
     },
-    [executeShellAction],
+    [handleLaunchApp, handlePowerAction, handleToggleDeadEye, handleToggleMute, telemetry.ecoFpsCap],
   );
 
-  const toggleWheelPreview = useCallback(() => {
-    setWheelOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setLedgerOpen(false);
-        setActiveSlotIdx(null);
-        foleySynth.play('wheelOpen');
-      }
-      return next;
-    });
-  }, []);
+  const handleDeadEyeSessionComplete = useCallback(
+    (minutes: number) => {
+      const boost = minutes >= 50 ? 18 : 12;
+      setHonor((h) => advanceHonor(h, boost));
+      pushToast({
+        kicker: 'Dead Eye Complete',
+        title: `${minutes}m Focus Logged · +${boost} Honor`,
+        detail: 'Camp standing increased across FrontierOS.',
+        tone: 'brass',
+      });
+    },
+    [pushToast],
+  );
 
-  const toggleLedger = useCallback(() => {
-    setLedgerOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setWheelOpen(false);
-        wheelHeldRef.current = false;
-      }
-      foleySynth.play('pageTurn');
-      return next;
-    });
-  }, []);
+  // Global keyboard shortcuts (Tab hold Wheel, D Dead Eye, J Ledger, 1-6 Stations, Esc Close)
+  const wheelStateRef = useRef({ wheelOpen, wheelRingIndex, wheelActiveSlot });
+  wheelStateRef.current = { wheelOpen, wheelRingIndex, wheelActiveSlot };
 
-  const handleToggleBounty = useCallback((id: string) => {
-    setBounties((prev) => {
-      const target = prev.find((b) => b.id === id);
-      if (!target) return prev;
-      const becomingDone = !target.completed;
-
-      if (becomingDone) {
-        foleySynth.play('bountyComplete');
-        setHonor((h) => advanceHonor(h, 8));
-        bridgeRef.current?.triggerMockTelegram({
-          kicker: 'BOUNTY UPDATED',
-          title: 'Bounty Claimed · +8 Honor',
-          detail: target.title,
-          tone: 'parchment',
-        });
-      } else {
-        foleySynth.play('wheelTick');
-        setHonor((h) => advanceHonor(h, -4));
-      }
-
-      return prev.map((b) => (b.id === id ? { ...b, completed: becomingDone } : b));
-    });
-  }, []);
-
-  const handleAddBounty = useCallback((title: string) => {
-    const newItem: BountyItem = {
-      id: `bounty-${Date.now()}`,
-      title,
-      reward: '+8 Honor',
-      category: 'Camp',
-      completed: false,
-    };
-    setBounties((prev) => [newItem, ...prev]);
-    bridgeRef.current?.triggerMockTelegram({
-      kicker: 'BOUNTY UPDATED',
-      title: 'New Bounty Inscribed',
-      detail: title,
-      tone: 'brass',
-    });
-  }, []);
-
-  const handleDeadEyeComplete = useCallback((minutes: number) => {
-    const delta = minutes >= 50 ? 18 : 12;
-    setHonor((h) => advanceHonor(h, delta));
-    bridgeRef.current?.triggerMockTelegram({
-      kicker: 'BOUNTY UPDATED',
-      title: `Dead Eye Complete · +${delta} Honor`,
-      detail: `${minutes}-minute focus watch logged in Arthur's Ledger.`,
-      tone: 'brass',
-    });
-  }, []);
-
-  // Global keyboard shortcuts: Hold Tab (Weapon Wheel), D (Dead Eye), J (Arthur's Ledger)
   useEffect(() => {
-    const isTypingTarget = (target: EventTarget | null): boolean => {
-      const el = target as HTMLElement | null;
-      if (!el) return false;
-      const tag = el.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+    const isTypingTarget = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || el.isContentEditable;
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-
-      if (e.key === 'Tab') {
-        if (isTypingTarget(e.target)) return;
-        e.preventDefault();
-        if (!e.repeat && !wheelHeldRef.current) {
-          wheelHeldRef.current = true;
-          setLedgerOpen(false);
-          setActiveSlotIdx(null);
-          setWheelOpen(true);
-          foleySynth.play('wheelOpen');
+      if (e.key === 'Escape') {
+        if (wheelStateRef.current.wheelOpen) {
+          setWheelOpen(false);
+          return;
+        }
+        if (activeStation) {
+          handleCloseStation();
+          return;
+        }
+        if (ledgerOpen) {
+          handleToggleLedger(false);
+          return;
+        }
+        if (deadEyeActive) {
+          handleToggleDeadEye(false);
         }
         return;
       }
 
       if (isTypingTarget(e.target)) return;
 
-      const lower = e.key.toLowerCase();
-      if (lower === 'd' && !e.repeat) {
+      if (e.key === 'Tab') {
         e.preventDefault();
-        toggleDeadEye();
-      } else if (lower === 'j' && !e.repeat) {
-        e.preventDefault();
-        toggleLedger();
-      } else if (e.key === 'Escape') {
-        if (wheelOpen) {
-          setWheelOpen(false);
-          wheelHeldRef.current = false;
-        } else if (ledgerOpen) {
+        if (!e.repeat && !wheelStateRef.current.wheelOpen) {
+          setActiveStation(null);
           setLedgerOpen(false);
-          foleySynth.play('pageTurn');
+          setWheelActiveSlot(null);
+          setWheelOpen(true);
+          foleySynth.play('wheelOpen');
+        }
+        return;
+      }
+
+      const k = e.key.toLowerCase();
+      if (k === 'd' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        handleToggleDeadEye();
+        return;
+      }
+      if (k === 'j' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        handleToggleLedger();
+        return;
+      }
+
+      // Direct 1-6 shortcuts for the 6 camp stations
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const matched = CAMP_STATIONS.find((s) => s.shortcut === k);
+        if (matched) {
+          e.preventDefault();
+          handleOpenStation(matched.id);
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'Tab' && wheelHeldRef.current) {
+      if (e.key === 'Tab' && wheelStateRef.current.wheelOpen) {
         e.preventDefault();
-        wheelHeldRef.current = false;
-        const slotIdx = activeSlotRef.current;
-        const ring = WHEEL_RINGS[wheelRingRef.current];
-        if (slotIdx !== null && ring?.slots[slotIdx]) {
-          foleySynth.play('wheelSelect');
-          handleExecuteWheelSlot(ring.slots[slotIdx]);
-        } else {
-          setWheelOpen(false);
+        const { wheelRingIndex: rIdx, wheelActiveSlot: sIdx } = wheelStateRef.current;
+        if (sIdx !== null) {
+          const ring = WHEEL_RINGS[rIdx];
+          const slot = ring?.slots[sIdx];
+          if (slot) {
+            foleySynth.play('wheelSelect');
+            handleExecuteWheelSlot(slot);
+            return;
+          }
         }
-      }
-    };
-
-    const clearHeld = () => {
-      if (wheelHeldRef.current) {
-        wheelHeldRef.current = false;
         setWheelOpen(false);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', clearHeld);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', clearHeld);
     };
-  }, [toggleDeadEye, toggleLedger, handleExecuteWheelSlot, wheelOpen, ledgerOpen]);
-
-  // Report live interactive rects to Tauri v2 host for desktop click-through
-  useEffect(() => {
-    const report = () => {
-      const nodes = document.querySelectorAll<HTMLElement>('[data-interactive-region]');
-      const rects: InteractiveRect[] = [];
-      nodes.forEach((node) => {
-        const id = node.getAttribute('data-interactive-region');
-        if (!id) return;
-        const r = node.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          rects.push({
-            id,
-            x: Math.round(r.left),
-            y: Math.round(r.top),
-            width: Math.round(r.width),
-            height: Math.round(r.height),
-          });
-        }
-      });
-      bridgeRef.current?.reportInteractiveRects(rects);
-    };
-
-    const rafId = window.requestAnimationFrame(report);
-    window.addEventListener('resize', report);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', report);
-    };
-  }, [wheelOpen, deadEyeActive, ledgerOpen, toasts.length]);
-
-  const handleToggleLowBattery = () => {
-    setLowBatterySim((prev) => {
-      const next = !prev;
-      bridgeRef.current?.setForceLowBattery(next);
-      foleySynth.play(next ? 'deadEyeIn' : 'deadEyeOut');
-      return next;
-    });
-  };
+  }, [
+    activeStation,
+    deadEyeActive,
+    handleCloseStation,
+    handleExecuteWheelSlot,
+    handleOpenStation,
+    handleToggleDeadEye,
+    handleToggleLedger,
+    ledgerOpen,
+  ]);
 
   return (
     <main
-      data-testid="frontiershell-root"
-      data-mode={overlayMode ? 'overlay' : 'preview'}
-      className="relative w-screen h-screen overflow-hidden"
-      style={{
-        backgroundColor: overlayMode ? 'transparent' : '#11100E',
-      }}
+      className="relative w-screen h-screen overflow-hidden bg-[#11100E] text-[#E6D9BE]"
+      data-testid="living-camp-dashboard"
+      data-phase={atmosphere.phase}
+      data-desktop-mode={desktopMode ? 'true' : 'false'}
     >
-      {/* Subtle Dark Frontier Atmospheric Backdrop (Browser Preview Mode Only; 100% Transparent in ?mode=overlay) */}
-      {!overlayMode ? (
-        <div aria-hidden="true" className="fixed inset-0 pointer-events-none overflow-hidden">
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(ellipse 90% 70% at 50% 82%, rgba(168, 110, 50, 0.22) 0%, rgba(184, 29, 36, 0.12) 32%, rgba(29, 26, 23, 0.94) 72%, #11100E 100%)',
-            }}
-          />
-          {/* Minimalist SVG Mesa Horizon Silhouette framing the transparent preview canvas */}
-          <svg
-            viewBox="0 0 1440 420"
-            preserveAspectRatio="none"
-            className="absolute bottom-0 inset-x-0 w-full h-[38vh] opacity-75"
-          >
-            <path
-              d="M0 420 L0 265 L95 258 L145 190 L285 188 L335 248 L510 262 L570 218 L630 222 L680 278 L930 272 L995 178 L1190 176 L1255 246 L1440 238 L1440 420 Z"
-              fill="#191613"
-            />
-            <path
-              d="M0 420 L0 325 L190 302 L380 338 L610 352 L840 330 L1080 304 L1320 332 L1440 318 L1440 420 Z"
-              fill="#11100E"
-            />
-          </svg>
-
-          {/* Subtle Center Frontier Emblem & Key Hint (vanishes gracefully when Wheel/Ledger opens) */}
-          <div
-            className={`absolute inset-0 flex flex-col items-center justify-center text-center px-6 transition-opacity duration-300 ${
-              wheelOpen || ledgerOpen ? 'opacity-0' : 'opacity-100'
-            }`}
-          >
-            <span className="font-heading text-[11px] tracking-[0.28em] uppercase text-[#C89F5D]/65">
-              FrontierOS · Transparent Overlay Canvas
-            </span>
-            <h1 className="mt-2 font-display text-3xl sm:text-4xl tracking-wider text-[#E6D9BE]/85">
-              FrontierShell UI Lab
-            </h1>
-            <p className="mt-3 font-serif italic text-base text-[#C4B79E]/75 max-w-md">
-              Hold Tab to draw the Weapon Wheel, press D for Dead Eye Focus, or press J to open
-              Arthur&apos;s Ledger.
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      {/* 2% GPU-Composited Animated Film Grain */}
-      <div aria-hidden="true" className="frontier-film-grain fixed inset-0 z-10 pointer-events-none" />
-
-      {/* 1. Dead Eye Mode Peripheral Vignette & Brass Pocket Watch */}
-      <DeadEyeOverlay
-        active={deadEyeActive}
-        onExit={toggleDeadEye}
-        onSessionComplete={handleDeadEyeComplete}
+      {/* 1. Full-Bleed Painterly 2.5D Camp Vista with Custom GLSL 5-Phase Atmosphere, God-Rays, Lanterns & Embers */}
+      <CampSceneCanvas
+        atmosphere={atmosphere}
+        hoveredStation={hoveredStation}
+        activeStation={activeStation}
+        cpuLoad={telemetry.cpuUsage}
+        audioEnergy={liveAudioEnergy}
+        ecoFpsCap={telemetry.ecoFpsCap}
       />
 
-      {/* 2. Diegetic Cores HUD + Honor Bar (Docked Bottom-Left) */}
+      {/* 2. Subtle Bottom-Center Spatial Camp Clock & Phase Legend (keeps center & bottom-right pocket watch 100% open) */}
+      <div
+        aria-hidden="true"
+        className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-10 pointer-events-none text-center transition-opacity duration-300 ${
+          activeStation || ledgerOpen || wheelOpen ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
+        <div className="px-4 py-1.5 bg-[#11100E]/80 border border-[#C89F5D]/35 rounded-[2px] shadow-[0_8px_22px_rgba(0,0,0,0.65)] whitespace-nowrap">
+          <p className="font-heading text-[11px] font-semibold tracking-[0.14em] uppercase text-[#C89F5D]">
+            {atmosphere.phaseLabel} ·{' '}
+            <span className="font-mono text-[#E6D9BE] tabular-nums">{formatClock24(atmosphere.hours)}</span>
+          </p>
+          <p className="mt-0.5 font-mono text-[10px] text-[#C4B79E]/80">
+            Click Camp Landmarks · Tab Wheel · D Dead Eye · J Ledger
+          </p>
+        </div>
+      </div>
+
+      {/* 3. Direct Clickable Physical Camp Station Hotspots */}
+      <CampHotspots
+        hoveredStation={hoveredStation}
+        activeStation={activeStation}
+        disabled={wheelOpen || ledgerOpen}
+        onHoverStation={setHoveredStation}
+        onOpenStation={handleOpenStation}
+      />
+
+      {/* 4. Deckle-Edged Aged Parchment Station Drawer */}
+      <StationDrawer
+        stationId={activeStation}
+        onClose={handleCloseStation}
+        gitRepos={gitRepos}
+        vaults={vaults}
+        recentFiles={recentFiles}
+        bookmarks={bookmarks}
+        media={media}
+        telemetry={telemetry}
+        bounties={bounties}
+        honor={honor}
+        telegrams={telegrams}
+        recentlySealedId={recentlySealedId}
+        onToggleBounty={handleToggleBounty}
+        onAddBounty={handleAddBounty}
+        onAckTelegram={handleAckTelegram}
+        onLaunchApp={handleLaunchApp}
+        onOpenPath={handleOpenPath}
+        onOpenUrl={handleOpenUrl}
+        onControlMedia={handleControlMedia}
+        onPowerAction={handlePowerAction}
+        onOpenLedger={() => handleToggleLedger(true, 'bounties')}
+        onEngageDeadEye={() => handleToggleDeadEye(true)}
+        ambienceLevels={ambienceLevels}
+        ambiencePlaying={ambiencePlaying}
+        onAmbienceChange={handleAmbienceChange}
+        onAmbienceToggle={handleAmbienceToggle}
+        onAmbiencePreset={handleAmbiencePreset}
+        muted={muted}
+        onToggleMute={handleToggleMute}
+        lowBattery={lowBattery}
+        onToggleLowBattery={handleToggleLowBattery}
+      />
+
+      {/* 5. Dead Eye Focus Overlay (600ms Amber-Sepia Vignette + Top-Center Brass Pocket Watch) */}
+      <DeadEyeOverlay
+        active={deadEyeActive}
+        onExit={() => handleToggleDeadEye(false)}
+        onSessionComplete={handleDeadEyeSessionComplete}
+      />
+
+      {/* 6. Persistent Bottom-Left Diegetic RDR2 Cores HUD & Honor Bar */}
       <CoresHud
         telemetry={telemetry}
         honor={honor}
-        onOpenTelemetry={() => {
-          setLedgerTab('telemetry');
-          setWheelOpen(false);
-          setLedgerOpen(true);
-          foleySynth.play('pageTurn');
-        }}
+        onOpenTelemetry={() => handleToggleLedger(true, 'telemetry')}
       />
 
-      {/* 3. Telegram / Bounty Dispatches (Top-Right) */}
-      <TelegramToastStack toasts={toasts} onDismiss={dismissToast} />
-
-      {/* 4. The Weapon Wheel (Hold Tab or Toggle via Lab Controls) */}
+      {/* 7. Weapon Wheel (Hold Tab or trigger from Debug Pill) */}
       <WeaponWheel
         isOpen={wheelOpen}
-        ringIndex={wheelRingIdx}
-        activeSlotIndex={activeSlotIdx}
-        onRingChange={setWheelRingIdx}
-        onActiveSlotChange={setActiveSlotIdx}
+        ringIndex={wheelRingIndex}
+        activeSlotIndex={wheelActiveSlot}
+        onRingChange={setWheelRingIndex}
+        onActiveSlotChange={setWheelActiveSlot}
         onExecuteSlot={handleExecuteWheelSlot}
-        onClose={() => {
-          setWheelOpen(false);
-          wheelHeldRef.current = false;
-        }}
+        onClose={() => setWheelOpen(false)}
       />
 
-      {/* 5. Arthur's Ledger (Toggle with J) */}
+      {/* 8. Arthur's Ledger Double-Page Journal (Shortcut J or from Arthur's Tent) */}
       <ArthursLedger
         isOpen={ledgerOpen}
         activeTab={ledgerTab}
         onTabChange={setLedgerTab}
-        onClose={() => {
-          setLedgerOpen(false);
-          foleySynth.play('pageTurn');
-        }}
+        onClose={() => handleToggleLedger(false)}
         bounties={bounties}
         onToggleBounty={handleToggleBounty}
         onAddBounty={handleAddBounty}
         telemetry={telemetry}
         honor={honor}
-        onExecuteAction={executeShellAction}
+        onExecuteAction={(actionId, payload) => {
+          const label = typeof payload?.label === 'string' ? payload.label : actionId;
+          const detail = typeof payload?.subtitle === 'string' ? payload.subtitle : undefined;
+          handleLaunchApp(actionId, label, detail);
+        }}
       />
 
-      {/* 6. Preview-Only Collapsible Lab Controls (Top-Left, omitted in ?mode=overlay) */}
-      {!overlayMode ? (
-        <LabControls
-          wheelOpen={wheelOpen}
-          deadEyeActive={deadEyeActive}
-          ledgerOpen={ledgerOpen}
-          lowBattery={lowBatterySim}
-          muted={muted}
-          volume={volume}
-          onToggleWheel={toggleWheelPreview}
-          onToggleDeadEye={toggleDeadEye}
-          onToggleLedger={toggleLedger}
-          onToggleLowBattery={handleToggleLowBattery}
-          onSendMockToast={() => {
-            foleySynth.play('wheelTick');
-            bridgeRef.current?.triggerMockTelegram();
-          }}
-          onToggleMute={toggleMute}
-          onVolumeChange={handleVolumeChange}
-        />
-      ) : null}
+      {/* 9. Top-Right Ink & Brass Telegram / Bounty Toasts */}
+      <TelegramToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
 
-      {/* Quiet Bottom-Right Keymap Hint (Preview Only) */}
-      {!overlayMode ? (
-        <div
-          aria-hidden="true"
-          className="fixed bottom-5 right-5 z-20 hidden sm:flex items-center gap-3 font-mono text-[11px] text-[#C89F5D]/65 pointer-events-none"
-        >
-          <span>Hold Tab · Wheel</span>
-          <span>/</span>
-          <span>D · Dead Eye</span>
-          <span>/</span>
-          <span>J · Ledger</span>
-        </div>
+      {/* 10. Tiny Collapsible Top-Left Debug Pill (auto-hidden in ?mode=desktop) */}
+      {!desktopMode ? (
+        <CampDebugPill
+          atmosphere={atmosphere}
+          isLiveClock={overrideHours === null}
+          simulatedCpu={simulatedCpu}
+          currentCpu={telemetry.cpuUsage}
+          simulatedAudio={simulatedAudio}
+          activeStation={activeStation}
+          muted={muted}
+          onScrubHours={(h) => setOverrideHours(h)}
+          onResetLiveClock={() => {
+            setOverrideHours(null);
+            setLiveHours(getLocalDecimalHours());
+          }}
+          onCpuChange={(cpu) => {
+            setSimulatedCpu(cpu);
+            bridgeRef.current?.setCpuOverride(cpu);
+          }}
+          onAudioPulseChange={setSimulatedAudio}
+          onSelectStation={handleOpenStation}
+          onToggleWheel={() => {
+            setActiveStation(null);
+            setLedgerOpen(false);
+            setWheelOpen((v) => !v);
+            foleySynth.play('wheelOpen');
+          }}
+          onToggleLedger={() => handleToggleLedger()}
+          onToggleMute={handleToggleMute}
+        />
       ) : null}
     </main>
   );

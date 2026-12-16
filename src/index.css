@@ -195,13 +195,50 @@ input[type="range"].frontier-slider::-webkit-slider-thumb {
   border-radius: 2px;
 }
 
+/* Crimson wax-seal stamp animation for Oak Tree Bounty Post */
+@keyframes waxSealStamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.75) rotate(-18deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+.wax-seal-stamp {
+  animation: waxSealStamp 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes drawerParchmentEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.drawer-parchment-enter {
+  animation: drawerParchmentEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .frontier-film-grain,
   .core-critical-pulse,
   .ledger-page-flip,
   .toast-ink-enter,
   .ink-strikethrough-line,
-  .ink-stamp-ring {
+  .ink-stamp-ring,
+  .wax-seal-stamp,
+  .drawer-parchment-enter {
     animation: none !important;
   }
   * {
